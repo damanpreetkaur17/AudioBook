@@ -1,9 +1,9 @@
 /**
- * TTS Service – PDF text extraction, chapter detection, and audio generation
+ * TTS Service ΓÇô PDF text extraction, chapter detection, and audio generation
  *
  * TTS Strategy (in order):
  *  1. Google Cloud TTS (requires GOOGLE_TTS_API_KEY)
- *  2. Edge TTS – Microsoft voices via WebSocket (free, no key needed)
+ *  2. Edge TTS ΓÇô Microsoft voices via WebSocket (free, no key needed)
  *  3. Windows SAPI via PowerShell (offline fallback, Windows only)
  *  4. Silent placeholder (last resort)
  */
@@ -17,11 +17,11 @@ const os = require('os');
 const imageDescriptionService = require('./imageDescriptionService');
 const { getIO } = require('../socket');
 
-// ─── Ensure audio directory exists ───────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Ensure audio directory exists ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 const AUDIO_DIR = path.join(__dirname, '..', 'uploads', 'audio');
 if (!fs.existsSync(AUDIO_DIR)) fs.mkdirSync(AUDIO_DIR, { recursive: true });
 
-// ─── Download file from URL ───────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Download file from URL ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function downloadFile(url) {
     return new Promise((resolve, reject) => {
         const protocol = url.startsWith('https') ? https : http;
@@ -34,11 +34,11 @@ function downloadFile(url) {
     });
 }
 
-// ─── Extract raw text + page map from PDF ────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Extract raw text + page map from PDF ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 async function extractTextFromPDF(pdfPathOrUrl) {
     const pdfParse = require('pdf-parse');
     if (typeof pdfParse !== 'function') {
-        throw new Error('pdf-parse is not a function – check your installation (needs v1.1.1)');
+        throw new Error('pdf-parse is not a function ΓÇô check your installation (needs v1.1.1)');
     }
     let pdfBuffer;
 
@@ -61,44 +61,84 @@ async function extractTextFromPDF(pdfPathOrUrl) {
     return { fullText: data.text || '', numPages: data.numpages || 0 };
 }
 
-// ─── Chapter detection from raw text ─────────────────────────────────────────
+// ─── Chapter detection from raw text ───────────────────────────────────────
 function detectChapters(fullText) {
     const lines = fullText.split('\n').map(l => l.trim()).filter(Boolean);
 
     // Chapter heading patterns
     const chapterPatterns = [
-        /^(chapter\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|[ivxlc]+)[\s:–-]*(.*))/i,
-        /^(unit\s+(\d+|[ivxlc]+)[\s:–-]*(.*))/i,
-        /^(lesson\s+(\d+|[ivxlc]+)[\s:–-]*(.*))/i,
-        /^(part\s+(I{1,3}|IV|V?I{0,3}|[12345])[\s:–-]*(.*))/i,  // Part I/II/III/IV/1/2 only
-        /^(section\s+(\d+|[ivxlc]+)[\s:–-]*(.*))/i,
-        /^(\d+[\.\s]+[A-Z][A-Z\s,'']{3,50})$/, // ALL-CAPS titles like "1. THE FUN THEY HAD"
+        // Chapter 1, Chapter One, Chapter I
+        /^(chapter\s+([0-9]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|[ivxlc]+)[\s:—-]*(.*))/i,
+        // Unit 1, Unit I
+        /^(unit\s+([0-9]+|[ivxlc]+)[\s:—-]*(.*))/i,
+        // Lesson 1
+        /^(lesson\s+([0-9]+|[ivxlc]+)[\s:—-]*(.*))/i,
+        // Part 1, Part I
+        /^(part\s+([0-9]+|[ivxlc]+)[\s:—-]*(.*))/i,
+        // Section 1.1
+        /^(section\s+([0-9\.]+)[\s:—-]*(.*))/i,
+        // Module 1, Topic 1, Week 1, Day 1
+        /^((module|topic|week|day)\s+([0-9]+|[ivxlc]+)[\s:—-]*(.*))/i,
+        // ALL-CAPS titles with numbers like "1. THE FUN THEY HAD" or "I. INTRODUCTION"
+        /^(([0-9]{1,2}|[IVXLC]{1,5})[\.\s]+[A-Z][A-Z\s,'':\-]{3,60})$/,
+        // Standalone keywords (Introduction, Conclusion, etc.)
+        /^(introduction|preface|foreword|appendix|glossary|bibliography|index|summary|conclusion|objectives|overview)$/i
     ];
 
     const rawChapters = [];
     let currentChapterTitle = null;
     let currentLines = [];
 
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
         let isMatch = false;
+        let matchedTitle = "";
+
+        // Skip lines that look like page numbers (just a single digit or "Page X")
+        if (/^(page\s+)?\d+$/i.test(line)) continue;
+
         for (const pattern of chapterPatterns) {
-            if (pattern.test(line)) {
+            const match = line.match(pattern);
+            if (match) {
+                isMatch = true;
+                matchedTitle = line;
+
+                // ─── Multi-line Title Heuristic ───────────────────────────────────────
+                // If the matched title is very short (e.g., just "Chapter 1" or "Unit I")
+                // and the next line exists, isn't too long, and isn't another header,
+                // grab the next line as the actual title content.
+                if (matchedTitle.length < 15 && i + 1 < lines.length) {
+                    const nextLine = lines[i + 1];
+                    // Next line check: not a header pattern, and looks like a title (Title Case or short)
+                    const isNextHeader = chapterPatterns.some(p => p.test(nextLine));
+                    if (!isNextHeader && nextLine.length < 80 && nextLine.length > 3) {
+                        matchedTitle += ": " + nextLine;
+                        i++; // consume the next line
+                    }
+                }
+
                 if (currentChapterTitle !== null) {
                     rawChapters.push({
                         title: currentChapterTitle,
                         text: currentLines.join(' ').replace(/\s+/g, ' ').trim()
                     });
                 }
-                currentChapterTitle = line.length > 120 ? line.substring(0, 120) : line;
+
+                currentChapterTitle = matchedTitle.length > 150 ? matchedTitle.substring(0, 150) : matchedTitle;
                 currentLines = [];
-                isMatch = true;
                 break;
             }
         }
+
         if (!isMatch && currentChapterTitle !== null) {
+            // Avoid adding lines that look like Table of Contents entries (trailing dots/numbers)
+            if (line.includes('....') || /[\.\s]{3,}\d+$/.test(line)) {
+                continue;
+            }
             currentLines.push(line);
         }
     }
+
     if (currentChapterTitle !== null) {
         rawChapters.push({
             title: currentChapterTitle,
@@ -106,20 +146,20 @@ function detectChapters(fullText) {
         });
     }
 
-    // ── Post-processing: filter & deduplicate ─────────────────────────────────
+    // ─── Post-processing: filter & deduplicate ───────────────────────────────────
     // Normalize a title for comparison: remove numbers, punctuation, extra spaces
-    const normalize = (t) => t.toLowerCase().replace(/[\d\.\s_–\-:]+/g, '').replace(/\s+/g, '');
+    const normalize = (t) => t.toLowerCase().replace(/[\d\.\s_—\-:]+/g, '').replace(/\s+/g, '');
 
     const seen = new Set();
     const chapters = [];
 
     for (const ch of rawChapters) {
-        // Skip chapters with fewer than 200 chars of body text (likely ToC entries or page headers)
+        // Skip chapters with very little text (likely ToC leftovers or artifacts)
         if (ch.text.length < 200) continue;
 
         const key = normalize(ch.title);
-        if (seen.has(key)) continue; // deduplicate same-title chapters
-        seen.add(key);
+        if (key && seen.has(key)) continue; 
+        if (key) seen.add(key);
 
         // Clean up title: collapse multiple spaces
         chapters.push({
@@ -128,14 +168,14 @@ function detectChapters(fullText) {
         });
     }
 
-    // ── Fallback: if no valid chapters found, split into even chunks ───────────
+    // ─── Fallback: split into segments ──────────────────────────────────────────
     if (chapters.length === 0) {
         const words = fullText.split(/\s+/);
         let chunk = [], count = 0, charCount = 0;
         for (const word of words) {
             chunk.push(word);
             charCount += word.length + 1;
-            if (charCount >= 3000) {
+            if (charCount >= 4000) {
                 chapters.push({ title: `Part ${++count}`, text: chunk.join(' ').trim() });
                 chunk = [];
                 charCount = 0;
@@ -146,11 +186,11 @@ function detectChapters(fullText) {
         }
     }
 
-    console.log(`📚 Chapter detection: ${rawChapters.length} raw → ${chapters.length} after dedup/filter`);
+    console.log(`≡ƒôÜ Chapter detection: ${rawChapters.length} raw ΓåÆ ${chapters.length} after dedup/filter`);
     return chapters.slice(0, 30); // max 30 chapters
 }
 
-// ─── Math symbols → readable speech ──────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Math symbols ΓåÆ readable speech ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function mathToSpeech(text) {
     return text
         .replace(/\^(\d+)/g, ' to the power of $1')
@@ -160,14 +200,14 @@ function mathToSpeech(text) {
         .replace(/-/g, ' minus ')
         .replace(/\*/g, ' times ')
         .replace(/\//g, ' divided by ')
-        .replace(/π/g, 'pi')
-        .replace(/∑/g, 'sum of')
-        .replace(/∫/g, 'integral of')
-        .replace(/∞/g, 'infinity')
-        .replace(/≈/g, 'approximately equals')
-        .replace(/≠/g, 'not equal to')
-        .replace(/≤/g, 'less than or equal to')
-        .replace(/≥/g, 'greater than or equal to');
+        .replace(/╧Ç/g, 'pi')
+        .replace(/Γêæ/g, 'sum of')
+        .replace(/Γê½/g, 'integral of')
+        .replace(/Γê₧/g, 'infinity')
+        .replace(/Γëê/g, 'approximately equals')
+        .replace(/Γëá/g, 'not equal to')
+        .replace(/Γëñ/g, 'less than or equal to')
+        .replace(/ΓëÑ/g, 'greater than or equal to');
 }
 
 function splitTextIntoChunks(text, maxLen = 4500) {
@@ -234,7 +274,7 @@ async function generateChunkedAudioWithEdge(chunks, outputPath, tmpDir) {
     concatenateMp3Files(chunkFiles, outputPath);
 }
 
-// ─── TTS: Google Cloud ────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ TTS: Google Cloud ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 async function googleTTS(text) {
     if (!process.env.GOOGLE_TTS_API_KEY || process.env.GOOGLE_TTS_API_KEY === 'your_google_tts_key') {
         throw new Error('Google TTS API key not configured');
@@ -249,7 +289,7 @@ async function googleTTS(text) {
     return response.audioContent;
 }
 
-// ─── TTS: msedge-tts (Microsoft Edge voices, proper Node.js package) ───────────────
+// ΓöÇΓöÇΓöÇ TTS: msedge-tts (Microsoft Edge voices, proper Node.js package) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 async function edgeTTS(text, outputPath) {
     const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
     const tts = new MsEdgeTTS();
@@ -279,7 +319,7 @@ async function edgeTTS(text, outputPath) {
     }
 }
 
-// ─── SAPI helper: synthesize ONE chunk to a WAV file ──────────────────────────
+// ΓöÇΓöÇΓöÇ SAPI helper: synthesize ONE chunk to a WAV file ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function sapiChunk(text, wavPath) {
     const tempTxt = path.join(os.tmpdir(), `sapi_in_${Date.now()}_${Math.random().toString(36).slice(2)}.txt`);
     const tempPs1 = path.join(os.tmpdir(), `sapi_${Date.now()}_${Math.random().toString(36).slice(2)}.ps1`);
@@ -324,7 +364,7 @@ function sapiChunk(text, wavPath) {
     });
 }
 
-// ─── Concatenate multiple WAV PCM files into one ──────────────────────────────
+// ΓöÇΓöÇΓöÇ Concatenate multiple WAV PCM files into one ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function concatWavFiles(wavPaths, outPath) {
     const buffers = [];
     let fmt = null;
@@ -355,11 +395,11 @@ function concatWavFiles(wavPaths, outPath) {
     fs.writeFileSync(outPath, Buffer.concat([header, ...buffers]));
 }
 
-// ─── TTS: Windows SAPI (offline, via PowerShell) ─────────────────────────────
+// ΓöÇΓöÇΓöÇ TTS: Windows SAPI (offline, via PowerShell) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function windowsSAPITTS(text, outputPath) {
     if (os.platform() !== 'win32') return Promise.reject(new Error('Not Windows'));
 
-    // Split text into chunks ≤2500 chars (≈500 words ≈ 3 min synthesis)
+    // Split text into chunks Γëñ2500 chars (Γëê500 words Γëê 3 min synthesis)
     // This ensures each SAPI call finishes well within the 8-min per-chunk timeout
     const CHUNK_SIZE = 2500;
     const chunks = [];
@@ -380,7 +420,7 @@ function windowsSAPITTS(text, outputPath) {
     // Process chunks SEQUENTIALLY to avoid overwhelming SAPI
     const synthesizeAll = async () => {
         for (let i = 0; i < chunks.length; i++) {
-            console.log(`   🔈 SAPI chunk ${i + 1}/${chunks.length} (${chunks[i].length} chars)...`);
+            console.log(`   ≡ƒöê SAPI chunk ${i + 1}/${chunks.length} (${chunks[i].length} chars)...`);
             await sapiChunk(chunks[i], wavPaths[i]);
         }
     };
@@ -394,7 +434,7 @@ function windowsSAPITTS(text, outputPath) {
             cleanWavs();
         }
 
-        // Try ffmpeg WAV→MP3, else serve WAV directly
+        // Try ffmpeg WAVΓåÆMP3, else serve WAV directly
         return new Promise((resolve, reject) => {
             const ffmpeg = spawn('ffmpeg', ['-y', '-i', tempCombined, '-codec:a', 'libmp3lame', '-q:a', '4', outputPath]);
             const cleanCombined = () => { try { if (fs.existsSync(tempCombined)) fs.unlinkSync(tempCombined); } catch (_) { } };
@@ -419,7 +459,7 @@ function windowsSAPITTS(text, outputPath) {
     });
 }
 
-// ─── TTS: Fallback – write silent placeholder ─────────────────────────────────
+// ΓöÇΓöÇΓöÇ TTS: Fallback ΓÇô write silent placeholder ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function silentFallback(outputPath) {
     // Minimal valid WAV file (44-byte header + 1 second of silence at 22050 Hz)
     const sampleRate = 22050;
@@ -444,9 +484,9 @@ function silentFallback(outputPath) {
     fs.writeFileSync(outputPath, buf);
 }
 
-// ─── Core: generate audio for a given text ────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Core: generate audio for a given text ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 async function generateAudioForText(text, outputPath) {
-    // Clean text for TTS — remove control chars but preserve printable ASCII & common punctuation
+    // Clean text for TTS ΓÇö remove control chars but preserve printable ASCII & common punctuation
     const cleanText = mathToSpeech(text)
         .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ')
         .replace(/[^\x20-\x7E\n\r\t]/g, ' ')
@@ -471,52 +511,52 @@ async function generateAudioForText(text, outputPath) {
             try {
                 const buf = await googleTTS(cleanText);
                 fs.writeFileSync(outputPath, buf);
-                console.log('✅ Google TTS used');
+                console.log('Γ£à Google TTS used');
                 return 'google';
             } catch (e) {
-                console.log('ℹ️  Google TTS skipped:', e.message);
+                console.log('Γä╣∩╕Å  Google TTS skipped:', e.message);
             }
 
             try {
                 await edgeTTS(cleanText, outputPath);
-                console.log('✅ Edge TTS used');
+                console.log('Γ£à Edge TTS used');
                 return 'edge';
             } catch (e) {
-                console.warn('⚠️  Edge TTS failed:', String(e));
+                console.warn('ΓÜá∩╕Å  Edge TTS failed:', String(e));
             }
 
             try {
                 await windowsSAPITTS(cleanText, outputPath);
                 if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 1000) {
-                    console.log('✅ Windows SAPI TTS used');
+                    console.log('Γ£à Windows SAPI TTS used');
                     return 'sapi';
                 }
                 throw new Error('SAPI output too small');
             } catch (e) {
-                console.warn('⚠️  Windows SAPI TTS failed:', e.message);
+                console.warn('ΓÜá∩╕Å  Windows SAPI TTS failed:', e.message);
             }
         }
 
         // Long text: chunk and merge into a single file
         try {
             await generateChunkedAudioWithGoogle(chunks, outputPath, tmpDir);
-            console.log('✅ Google TTS chunked audio used');
+            console.log('Γ£à Google TTS chunked audio used');
             return 'google';
         } catch (e) {
-            console.log('ℹ️  Chunked Google TTS skipped:', e.message);
+            console.log('Γä╣∩╕Å  Chunked Google TTS skipped:', e.message);
         }
 
         try {
             await generateChunkedAudioWithEdge(chunks, outputPath, tmpDir);
-            console.log('✅ Edge TTS chunked audio used');
+            console.log('Γ£à Edge TTS chunked audio used');
             return 'edge';
         } catch (e) {
-            console.warn('⚠️  Chunked Edge TTS failed:', String(e));
+            console.warn('ΓÜá∩╕Å  Chunked Edge TTS failed:', String(e));
         }
 
         await windowsSAPITTS(cleanText, outputPath);
         if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > 1000) {
-            console.log('✅ Windows SAPI TTS used');
+            console.log('Γ£à Windows SAPI TTS used');
             return 'sapi';
         }
         throw new Error('SAPI output too small');
@@ -525,7 +565,7 @@ async function generateAudioForText(text, outputPath) {
     }
 }
 
-// ─── Extract chapters only (no audio) – called at upload time ────────────────
+// ΓöÇΓöÇΓöÇ Extract chapters only (no audio) ΓÇô called at upload time ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 async function extractChaptersOnly(material) {
     if (!material.pdfUrl) return [];
     try {
@@ -555,26 +595,26 @@ async function generateFromMaterial(material, userId) {
     // 1. Extract text from PDF (primary source)
     if (material.pdfUrl) {
         try {
-            console.log(`📄 Extracting PDF text from: ${material.pdfUrl}`);
+            console.log(`≡ƒôä Extracting PDF text from: ${material.pdfUrl}`);
             const extracted = await extractTextFromPDF(material.pdfUrl);
             fullText = (extracted.fullText || '').trim();
             numPages = extracted.numPages || 0;
             console.log(`✅ Extracted ${fullText.length} chars from PDF (${numPages} pages)`);
             io.to(`user-${userId}`).emit('audio-progress', { progress: 20, message: 'Text extracted from PDF' });
         } catch (err) {
-            console.warn('⚠️  PDF extraction failed:', err.message);
+            console.warn('ΓÜá∩╕Å  PDF extraction failed:', err.message);
         }
     }
 
     // 2. Extract images and descriptions from PDF
     if (material.pdfUrl) {
         try {
-            console.log(`🖼️  Extracting images from PDF...`);
+            console.log(`≡ƒû╝∩╕Å  Extracting images from PDF...`);
             imageDescriptions = await imageDescriptionService.extractImagesWithDescriptions(material.pdfUrl);
             console.log(`✅ Found and described ${imageDescriptions.length} images`);
             io.to(`user-${userId}`).emit('audio-progress', { progress: 40, message: 'Images processed' });
         } catch (err) {
-            console.warn('⚠️  Image extraction/description failed:', err.message);
+            console.warn('ΓÜá∩╕Å  Image extraction/description failed:', err.message);
         }
     }
 
@@ -641,7 +681,7 @@ async function generateFromMaterial(material, userId) {
                 audioUrl: '',
                 transcript: ch.text.substring(0, 2000),
             }));
-            console.log(`🔍 Detected ${chapters.length} chapters/segments`);
+            console.log(`≡ƒöì Detected ${chapters.length} chapters/segments`);
         }
     }
 
@@ -671,7 +711,7 @@ async function generateFromMaterial(material, userId) {
     return response;
 }
 
-// ─── Generate audio from plain text ───────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Generate audio from plain text ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 async function generateFromText(text) {
     const filename = `tts_${Date.now()}.mp3`;
     const outputPath = path.join(AUDIO_DIR, filename);

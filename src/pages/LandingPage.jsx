@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useVoice } from '../context/VoiceContext';
 import { motion, AnimatePresence } from 'framer-motion';
 // Added Link for navigation
 import { Link } from 'react-router-dom';
@@ -53,6 +54,13 @@ const badgeVariants = {
 };
 
 export default function LandingPage() {
+    const { speak } = useVoice();
+
+    useEffect(() => {
+        // Welcome message for first-time visitors or on refresh
+        speak("Welcome to AudioBook. I am your voice assistant. You can navigate the site by speaking commands. Try saying 'Login' or 'Dashboard'.");
+    }, []);
+
     return (
         <div className="bg-[#050505] - font-sans selection:bg-indigo-500/30 h-screen overflow-y-scroll snap-y snap-mandatory scroll-smooth no-scrollbar">
             <style>{`
@@ -142,7 +150,7 @@ function Header() {
                     <div className="p-1 rounded-lg bg-gradient-to-br from-[#14b8a6] to-[#0d9488]">
                         <BookOpen size={20} className="text-black" />
                     </div>
-                    <span>AccessLearn</span>
+                    <span>AudioBook</span>
                 </Link>
 
                 <nav className="hidden md:flex items-center gap-8">

@@ -124,7 +124,20 @@ exports.getMe = async (req, res) => {
     res.status(200).json({ success: true, user: req.user });
 };
 
-exports.updateProfile = async (req, res) => {
-    const user = await User.findByIdAndUpdate(req.user._id, req.body, { new: true, runValidators: true });
+// ─── PUT /api/auth/profile ────────────────────────────────────────────────────
+const updateProfile = async (req, res) => {
+    const { name, gradeLevel, subject, preferredSpeed } = req.body;
+
+    const updates = {};
+    if (name) updates.name = name;
+    if (gradeLevel !== undefined) updates.gradeLevel = gradeLevel;
+    if (subject !== undefined) updates.subject = subject;
+    if (preferredSpeed !== undefined) updates.preferredSpeed = preferredSpeed;
+
+    const user = await User.findByIdAndUpdate(req.user._id, updates, {
+        returnDocument: 'after',
+        runValidators: true,
+    });
+
     res.status(200).json({ success: true, user });
 };

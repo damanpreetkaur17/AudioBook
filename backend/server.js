@@ -5,7 +5,7 @@ const path = require('path');
 const connectDB = require('./config/db');
 const { initSocket } = require('./socket');
 
-// ─── Connect to MongoDB ───────────────────────────────────────────────────────
+
 connectDB();
 const app = express();
 
@@ -56,24 +56,38 @@ app.use('/api/progress', require('./routes/progress'));
 app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/announcements', require('./routes/announcements'));
 
-// ─── 404 handler ─────────────────────────────────────────────────────────────
 app.use((req, res) => {
     res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
 });
 
-// ─── Global error handler (Restored for Workflow Integrity) ──────────────────
 app.use((err, req, res, next) => {
-    // Multer/File errors
-    if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ success: false, message: 'File too large' });
+    console.error('Unhandled error:', err);
+    console.error('Error stack:', err.stack);
+    console.error('Error name:', err.name);
+    console.error('Error message:', err.message);
 
-    // Mongoose Validation errors
+    if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({ success: false, message: 'File too large' });
+    }
+    if (err.message && err.message.includes('Only PDF')) {
+        return res.status(400).json({ success: false, message: err.message });
+    }
+
     if (err.name === 'ValidationError') {
         const messages = Object.values(err.errors).map(e => e.message);
         return res.status(400).json({ success: false, message: messages.join(', ') });
     }
 
-    // Duplicate Key (e.g. Email already exists)
-    if (err.code === 11000) return res.status(400).json({ success: false, message: 'Data already exists' });
+ 
+    if (err.name === 'CastError') {
+        return res.status(400).json({ success: false, message: 'Invalid ID format' });
+    }
+
+  
+    if (err.code === 11000) {
+        const field = Object.keys(err.keyValue)[0];
+        return res.status(400).json({ success: false, message: `${field} already exists` });
+    }
 
     res.status(err.statusCode || 500).json({
         success: false,
@@ -81,7 +95,7 @@ app.use((err, req, res, next) => {
     });
 });
 
-// ─── Start server ─────────────────────────────────────────────────────────────
+// 
 const PORT = process.env.PORT || 5000;
 
 // Listen on 0.0.0.0 is key for cross-device access
@@ -91,6 +105,8 @@ const server = app.listen(PORT, '0.0.0.0', () => {
 
 // ─── Socket.IO Setup ──────────────────────────────────────────────────────────
 const io = initSocket(server);
+
+// Handle unhandled promise rejections
 
 process.on('unhandledRejection', (err) => {
     console.error('Unhandled Rejection:', err.message);
