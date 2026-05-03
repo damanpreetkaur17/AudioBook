@@ -1,8 +1,6 @@
-/**
- * API service – all calls go through Vite proxy (/api → http://localhost:5000)
- */
-
-const BASE = '/api';
+// Change this to your Laptop's IP (e.g. http://192.168.1.15:5000) for phone testing
+const BACKEND_URL = "http://192.168.1.17:5000";
+const BASE = `${BACKEND_URL}/api`;
 
 function getToken() {
     return localStorage.getItem('accesslearn_token');
@@ -21,39 +19,24 @@ async function request(method, endpoint, body = null, isFormData = false) {
 
     try {
         const res = await fetch(`${BASE}${endpoint}`, config);
-
         if (!res.ok) {
-            let errorMessage = `HTTP ${res.status}`;
-            try {
-                const data = await res.json();
-                errorMessage = data.message || errorMessage;
-            } catch {
-                // Response is not JSON, use status text
-                errorMessage = res.statusText || errorMessage;
-            }
-            throw new Error(errorMessage);
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.message || `Error ${res.status}`);
         }
-
-        const data = await res.json();
-        return data;
+        return await res.json();
     } catch (err) {
-        if (err instanceof SyntaxError) {
-            throw new Error('Server returned invalid response. Please check if backend is running.');
-        }
-        if (err instanceof TypeError) {
-            throw new Error('Network error: Cannot reach server at http://localhost:5000. Please ensure backend is running.');
-        }
         throw err;
     }
 }
 
-// ─── Auth ─────────────────────────────────────────────────────────────────────
 export const authAPI = {
     register: (payload) => request('POST', '/auth/register', payload),
     login: (payload) => request('POST', '/auth/login', payload),
     getMe: () => request('GET', '/auth/me'),
     updateProfile: (payload) => request('PUT', '/auth/profile', payload),
 };
+
+// ... copy your materialsAPI, quizzesAPI, etc. back here exactly as they were
 
 // ─── Materials ────────────────────────────────────────────────────────────────
 export const materialsAPI = {

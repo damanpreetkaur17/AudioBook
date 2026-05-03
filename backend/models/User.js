@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const userSchema = new mongoose.Schema({
     name: {
@@ -19,53 +20,42 @@ const userSchema = new mongoose.Schema({
         type: String,
         required: [true, 'Please add a password'],
         minlength: 6,
-        select: false, // Don't return password in queries
+        select: false,
     },
     role: {
         type: String,
         enum: ['student', 'teacher', 'admin'],
         default: 'student',
     },
-    avatar: {
-        type: String,
-        default: '',
-    },
-    // Student-specific fields
-    gradeLevel: {
-        type: String,
-        default: '',
-    },
-    preferredSpeed: {
-        type: Number,
-        default: 1.0,
-        min: 0.5,
-        max: 3.0,
-    },
-    // Teacher-specific fields
-    subject: {
-        type: String,
-        default: '',
-    },
-    isActive: {
+    isVerified: {
         type: Boolean,
-        default: true,
+        default: false
     },
-    lastLogin: {
-        type: Date,
-    },
+    verificationToken: String,
+    verificationTokenExpires: Date,
+    avatar: { type: String, default: '' },
+    gradeLevel: { type: String, default: '' },
+    preferredSpeed: { type: Number, default: 1.0, min: 0.5, max: 3.0 },
+    subject: { type: String, default: '' },
+    isActive: { type: Boolean, default: true },
+    lastLogin: { type: Date },
 }, { timestamps: true });
 
-// ─── Hash password before save ────────────────────────────────────────────────
-// Mongoose v9+: async pre-hooks must NOT call next() — just return
 userSchema.pre('save', async function () {
     if (!this.isModified('password')) return;
     const salt = await bcrypt.genSalt(12);
     this.password = await bcrypt.hash(this.password, salt);
 });
 
-// ─── Compare password method ──────────────────────────────────────────────────
 userSchema.methods.matchPassword = async function (enteredPassword) {
     return await bcrypt.compare(enteredPassword, this.password);
+};
+
+userSchema.methods.createVerificationToken = function () {
+    const token = crypto.randomBytes(32).toString('hex');
+    this.verificationToken = crypto.createHash('sha256').update(token).digest('hex');
+    this.verificationTokenExpires = Date.now() + 24 * 60 * 60 * 1000;
+    return token;
 };
 
 module.exports = mongoose.model('User', userSchema);
