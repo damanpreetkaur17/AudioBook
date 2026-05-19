@@ -121,14 +121,30 @@ export default function TeacherPage() {
 
     const handleGenerateQuiz = async (materialId) => {
         try {
+            setLoading(true);
             setUploadStatus("uploading");
-            setUploadMessage("Generating quiz questions from PDF content...");
-            const res = await materialsAPI.generateQuiz(materialId);
-            setUploadMessage(`✅ ${res.message || "Quiz generated successfully!"}`);
-            setUploadStatus("success");
+            setUploadMessage("Gemini is analyzing the transcript to build your quiz...");
+
+            // Use materialsAPI instead of quizzesAPI
+            const response = await materialsAPI.generateQuiz(materialId);
+
+            if (response.success) {
+                setUploadMessage("✅ Quiz created successfully!");
+                setUploadStatus("success");
+                alert("Assessment created successfully! View it in the Student Section.");
+
+                // Optional: refresh materials to update UI status
+                fetchMaterials();
+            }
         } catch (err) {
-            setUploadMessage(err.message || "Quiz generation failed. Make sure audio has been generated first.");
+            console.error("Quiz Error:", err);
+            // The error is likely because the transcript isn't there yet
+            const errorMsg = err.message || "Failed to generate quiz.";
+            setUploadMessage(`❌ ${errorMsg}`);
             setUploadStatus("error");
+            alert(errorMsg);
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -462,15 +478,15 @@ function TeacherDashboardSection({
                                             <Music size={14} /> Re-Generate
                                         </button>
                                     )}
-                                    {/* Generate Quiz — only if chapters with transcripts exist */}
-                                    {material.chapters?.length > 0 && (
+                                    {/* Generate Quiz — only if chapters with transcripts exist */}           
+
                                         <button
                                             onClick={() => handleGenerateQuiz(material._id)}
                                             className="px-4 py-2 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 border border-purple-500/20 rounded-lg font-bold text-sm flex items-center gap-1.5 transition-all"
                                         >
                                             <Sparkles size={14} /> Generate Quiz
                                         </button>
-                                    )}
+
                                     {/* Publish */}
                                     {material.status !== "published" && (
                                         <button

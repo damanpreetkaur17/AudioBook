@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const sendEmail = require('../utils/sendEmail');
 const crypto = require('crypto');
 
+// Helper to generate JWT
 const generateToken = (id) => {
     return jwt.sign({ id }, process.env.JWT_SECRET, {
         expiresIn: process.env.JWT_EXPIRE || '7d',
@@ -23,7 +24,6 @@ exports.register = async (req, res) => {
         const rawToken = user.createVerificationToken();
         await user.save();
 
-        // CONSTRUCT URL carefully
         const verifyUrl = `${process.env.BASE_URL}/api/auth/verify/${rawToken}`;
 
         const html = `
@@ -56,16 +56,12 @@ exports.verifyEmail = async (req, res) => {
     try {
         const hashedToken = crypto.createHash('sha256').update(req.params.token).digest('hex');
 
-        // 1. Try to find the user with this token
         const user = await User.findOne({
             verificationToken: hashedToken,
             verificationTokenExpires: { $gt: Date.now() }
         });
 
-        // 2. If no user found with that token, check if it was ALREADY verified
         if (!user) {
-            // We don't have the token, but we can't be sure which user it was.
-            // So we show a more helpful message or just redirect to login.
             return res.status(400).send(`
                 <div style="font-family: sans-serif; text-align: center; padding: 50px;">
                     <h1>Verification Link Used or Expired</h1>
@@ -75,15 +71,12 @@ exports.verifyEmail = async (req, res) => {
             `);
         }
 
-        // 3. Normal verification path
         user.isVerified = true;
         user.verificationToken = undefined;
         user.verificationTokenExpires = undefined;
         await user.save();
 
         console.log(`✅ Success: ${user.email} is now verified.`);
-
-        // Redirect to frontend
         res.redirect(`${process.env.FRONTEND_URL}/login?verified=true`);
     } catch (error) {
         console.error("Verification error:", error);
@@ -119,25 +112,33 @@ exports.login = async (req, res) => {
     }
 };
 
-// ─── PROFILE ──────────────────────────────────────────────────────────────────
+// ─── GET ME ──────────────────────────────────────────────────────────────────
 exports.getMe = async (req, res) => {
-    res.status(200).json({ success: true, user: req.user });
+    try {
+        res.status(200).json({ success: true, user: req.user });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
 };
 
-// ─── PUT /api/auth/profile ────────────────────────────────────────────────────
-const updateProfile = async (req, res) => {
-    const { name, gradeLevel, subject, preferredSpeed } = req.body;
+// ─── UPDATE PROFILE ──────────────────────────────────────────────────────────
+exports.updateProfile = async (req, res) => {
+    try {
+        const { name, gradeLevel, subject, preferredSpeed } = req.body;
 
-    const updates = {};
-    if (name) updates.name = name;
-    if (gradeLevel !== undefined) updates.gradeLevel = gradeLevel;
-    if (subject !== undefined) updates.subject = subject;
-    if (preferredSpeed !== undefined) updates.preferredSpeed = preferredSpeed;
+        const updates = {};
+        if (name) updates.name = name;
+        if (gradeLevel !== undefined) updates.gradeLevel = gradeLevel;
+        if (subject !== undefined) updates.subject = subject;
+        if (preferredSpeed !== undefined) updates.preferredSpeed = preferredSpeed;
 
-    const user = await User.findByIdAndUpdate(req.user._id, updates, {
-        returnDocument: 'after',
-        runValidators: true,
-    });
+        const user = await User.findByIdAndUpdate(req.user._id, updates, {
+            new: true,
+            runValidators: true,
+        });
 
-    res.status(200).json({ success: true, user });
+        res.status(200).json({ success: true, user });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
 };

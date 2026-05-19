@@ -9,19 +9,17 @@ const { initSocket } = require('./socket');
 connectDB();
 const app = express();
 
-// --- DYNAMIC CORS ---
+
 const allowedOrigins = [
     'http://localhost:5173',
     'http://localhost:5174',
     'http://localhost:3000',
     'http://127.0.0.1:5173',
-    process.env.FRONTEND_URL // Useful for production
+    process.env.FRONTEND_URL 
 ];
 
-// ─── Middleware ───────────────────────────────────────────────────────────────
 app.use(cors({
     origin: function (origin, callback) {
-        // Allow: 1. No origin (Mobile/Postman), 2. Explicit list, 3. Any Local Network IP
         if (!origin || allowedOrigins.indexOf(origin) !== -1 || origin.startsWith('http://192.168.')) {
             callback(null, true);
         } else {
@@ -37,10 +35,8 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// ─── Static files ────────────────────────────────────────────────────────────
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// ─── API Routes ───────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => {
     res.status(200).json({
         success: true,
@@ -95,18 +91,16 @@ app.use((err, req, res, next) => {
     });
 });
 
-// 
+
 const PORT = process.env.PORT || 5000;
 
-// Listen on 0.0.0.0 is key for cross-device access
+
 const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`\n🚀 AccessLearn API running on http://0.0.0.0:${PORT}`);
 });
 
-// ─── Socket.IO Setup ──────────────────────────────────────────────────────────
 const io = initSocket(server);
 
-// Handle unhandled promise rejections
 
 process.on('unhandledRejection', (err) => {
     console.error('Unhandled Rejection:', err.message);
