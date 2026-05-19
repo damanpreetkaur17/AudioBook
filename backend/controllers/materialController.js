@@ -60,14 +60,10 @@ const createMaterial = async (req, res) => {
     };
 
     if (req.file) {
-        // Normalize to a relative /uploads/... path regardless of OS or storage backend
         const rawPath = req.file.path || req.file.secure_url || '';
         if (rawPath.startsWith('http')) {
-            // Cloudinary URL
             materialData.pdfUrl = rawPath;
         } else {
-            // Local disk: req.file.path is an absolute path like D:\...\uploads\pdfs\file.pdf
-            // Convert to a consistent /uploads/pdfs/filename.pdf
             materialData.pdfUrl = `/uploads/pdfs/${req.file.filename || path.basename(rawPath)}`;
         }
         materialData.pdfPublicId = req.file.filename || req.file.public_id || '';
@@ -75,15 +71,14 @@ const createMaterial = async (req, res) => {
 
     const material = await Material.create(materialData);
 
-    // Auto-detect chapters from PDF in background (don't block response)
+    // Call the new Stub version of extractChaptersOnly
     if (material.pdfUrl) {
         const ttsService = require('../services/ttsService');
         ttsService.extractChaptersOnly(material).then(async (chapters) => {
             if (chapters.length > 0) {
                 await Material.findByIdAndUpdate(material._id, { chapters }, { validateBeforeSave: false });
-                console.log(`📚 Auto-detected ${chapters.length} chapters for material: ${material.title}`);
             }
-        }).catch(err => console.warn('Auto chapter detection failed:', err.message));
+        }).catch(err => console.warn('Chapter detection skipped:', err.message));
     }
 
     res.status(201).json({ success: true, data: material });
@@ -92,11 +87,10 @@ const createMaterial = async (req, res) => {
 // ─── PUT /api/materials/:id ───────────────────────────────────────────────────
 const updateMaterial = async (req, res) => {
     let material = await Material.findById(req.params.id);
-    if (!material) {
-        return res.status(404).json({ success: false, message: 'Material not found' });
-    }
+    if (!material) return res.status(404).json({ success: false, message: 'Material not found' });
+
     if (material.teacher.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
-        return res.status(403).json({ success: false, message: 'Not authorized to update this material' });
+        return res.status(403).json({ success: false, message: 'Not authorized' });
     }
 
     const updates = req.body;
@@ -105,7 +99,7 @@ const updateMaterial = async (req, res) => {
     }
 
     material = await Material.findByIdAndUpdate(req.params.id, updates, {
-        returnDocument: 'after',
+        new: true,
         runValidators: true,
     });
 
@@ -115,14 +109,12 @@ const updateMaterial = async (req, res) => {
 // ─── DELETE /api/materials/:id ────────────────────────────────────────────────
 const deleteMaterial = async (req, res) => {
     const material = await Material.findById(req.params.id);
-    if (!material) {
-        return res.status(404).json({ success: false, message: 'Material not found' });
-    }
+    if (!material) return res.status(404).json({ success: false, message: 'Material not found' });
+
     if (material.teacher.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
         return res.status(403).json({ success: false, message: 'Not authorized' });
     }
 
-    // Remove local files
     const cleanLocal = (url) => {
         if (url && url.startsWith('/')) {
             const localPath = path.join(__dirname, '..', url);
@@ -131,71 +123,35 @@ const deleteMaterial = async (req, res) => {
     };
     cleanLocal(material.pdfUrl);
     cleanLocal(material.audioUrl);
-    (material.chapters || []).forEach(ch => cleanLocal(ch.audioUrl));
 
     await material.deleteOne();
     res.status(200).json({ success: true, message: 'Material deleted successfully' });
 };
 
-// ─── POST /api/materials/:id/publish ─────────────────────────────────────────
-const publishMaterial = async (req, res) => {
-    const material = await Material.findById(req.params.id);
-    if (!material) {
-        return res.status(404).json({ success: false, message: 'Material not found' });
-    }
-    if (material.teacher.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
-        return res.status(403).json({ success: false, message: 'Not authorized' });
-    }
-    material.status = 'published';
-    material.isPublished = true;
-    await material.save();
-    res.status(200).json({ success: true, data: material, message: 'Material published successfully' });
-};
-
 // ─── POST /api/materials/:id/generate-audio ───────────────────────────────────
 const generateAudio = async (req, res) => {
     const material = await Material.findById(req.params.id);
-    if (!material) {
-        return res.status(404).json({ success: false, message: 'Material not found' });
-    }
-    if (material.teacher.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
-        return res.status(403).json({ success: false, message: 'Not authorized' });
-    }
+    if (!material) return res.status(404).json({ success: false, message: 'Material not found' });
 
     const ttsService = require('../services/ttsService');
     material.status = 'processing';
     await material.save({ validateBeforeSave: false });
 
     try {
+        // Trigger the new Gemini-First multimodal generation
         const result = await ttsService.generateFromMaterial(material, req.user._id);
 
         material.audioUrl = result.audioUrl;
-        material.audioDuration = result.duration || 0;
         material.transcript = result.transcript || '';
         material.status = 'published';
         material.isPublished = true;
-
-        // Update chapters with generated audio URLs
-        if (result.chapters && result.chapters.length > 0) {
-            material.chapters = result.chapters.map(ch => ({
-                title: ch.title,
-                startPage: ch.startPage || 0,
-                audioUrl: ch.audioUrl || '',
-                transcript: ch.transcript || '',
-            }));
-        }
-
-        // Save image descriptions
-        if (result.imageDescriptions && result.imageDescriptions.length > 0) {
-            material.imageDescriptions = result.imageDescriptions;
-            console.log(`📸 Saved ${result.imageDescriptions.length} image descriptions`);
-        }
+        material.chapters = result.chapters || [];
 
         await material.save({ validateBeforeSave: false });
 
         res.status(200).json({
             success: true,
-            message: `Audio generated for ${result.chapters?.length || 0} chapters${result.imageDescriptions?.length ? ` and ${result.imageDescriptions.length} images` : ''}`,
+            message: 'Audio generated via Gemini Multimodal',
             data: material,
         });
     } catch (error) {
@@ -207,116 +163,99 @@ const generateAudio = async (req, res) => {
 
 // ─── POST /api/materials/:id/generate-quiz ────────────────────────────────────
 const generateQuizFromMaterial = async (req, res) => {
-    const material = await Material.findById(req.params.id);
-    if (!material) return res.status(404).json({ success: false, message: 'Material not found' });
-    if (material.teacher.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
-        return res.status(403).json({ success: false, message: 'Not authorized' });
-    }
+    try {
+        const material = await Material.findById(req.params.id);
+        if (!material) return res.status(404).json({ success: false, message: 'Material not found' });
 
-    const Quiz = require('../models/Quiz');
-    const chapters = material.chapters || [];
-    if (chapters.length === 0) {
-        return res.status(400).json({
-            success: false,
-            message: 'No chapters found. Please generate audio first so chapters are extracted.',
-        });
-    }
+        const Quiz = require('../models/Quiz');
 
-    const questions = [];
+        // 1. DATA SOURCE FALLBACK
+        // Gemini returns transcript but no chapters. We force a segment for the loop to run.
+        let segments = [];
+        if (material.chapters && material.chapters.length > 0) {
+            segments = material.chapters;
+        } else if (material.transcript) {
+            console.log("📝 No chapters found, generating quiz from full transcript fallback.");
+            segments = [{ title: 'Main Content', transcript: material.transcript }];
+        }
 
-    for (let i = 0; i < Math.min(chapters.length, 10); i++) {
-        const ch = chapters[i];
-        const text = ch.transcript || '';
-        if (text.length < 40) continue;
-
-        // Split into sentences, pick ones of reasonable length
-        const sentences = text
-            .split(/[.!?]+/)
-            .map(s => s.trim())
-            .filter(s => s.split(' ').length >= 6 && s.length < 250);
-
-        for (let j = 0; j < Math.min(2, sentences.length); j++) {
-            const sentence = sentences[j];
-            const words = sentence.split(' ');
-            const contentWords = words.filter(w => w.replace(/[^a-zA-Z]/g, '').length > 4);
-            if (contentWords.length < 3) continue;
-
-            // Pick the answer word (roughly 60% into the sentence)
-            const answerWord = contentWords[Math.floor(contentWords.length * 0.6)];
-            const answer = answerWord.replace(/[^a-zA-Z0-9]/g, '');
-            if (answer.length < 3) continue;
-
-            // Distractors: other content words from same text
-            const distractors = contentWords
-                .filter(w => w !== answerWord)
-                .map(w => w.replace(/[^a-zA-Z0-9]/g, ''))
-                .filter(w => w.length >= 3)
-                .slice(0, 3);
-
-            const fillers = ['information', 'development', 'important', 'different', 'education'];
-            while (distractors.length < 3) distractors.push(fillers[distractors.length]);
-
-            const options = [...distractors.slice(0, 3)];
-            const correctIdx = Math.floor(Math.random() * 4);
-            options.splice(correctIdx, 0, answer);
-
-            const blanked = words.map(w => w.replace(/[^a-zA-Z0-9]/g, '') === answer ? '______' : w).join(' ');
-
-            questions.push({
-                questionText: `From "${ch.title}": Complete — "${blanked}"`,
-                options: options.slice(0, 4),
-                correctAnswer: correctIdx,
-                explanation: `The missing word is "${answer}".`,
-                points: 1,
+        if (segments.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'No content found. Please generate audio/transcript first.',
             });
         }
-    }
 
-    if (questions.length === 0) {
-        return res.status(400).json({
-            success: false,
-            message: 'Could not generate questions — chapters may not have enough transcript content.',
+        const questions = [];
+
+        // 2. QUESTION GENERATION LOOP
+        for (const seg of segments) {
+            const text = seg.transcript || '';
+            if (text.length < 100) continue;
+
+            // Split into clean sentences
+            const sentences = text
+                .split(/[.!?]+/)
+                .map(s => s.trim())
+                .filter(s => s.split(' ').length > 10 && s.length < 300);
+
+            // Limit questions per segment (especially important for the single-transcript fallback)
+            const maxQuestionsPerSeg = segments.length === 1 ? 10 : 2;
+
+            for (let i = 0; i < Math.min(maxQuestionsPerSeg, sentences.length); i++) {
+                const sentence = sentences[i];
+                const words = sentence.split(' ');
+
+                // Identify "Content Words" (nouns/adjectives longer than 5 chars)
+                const contentWords = words.filter(w =>
+                    w.length > 5 &&
+                    !['because', 'through', 'between', 'should'].includes(w.toLowerCase())
+                );
+
+                if (contentWords.length < 1) continue;
+
+                // Pick a keyword to hide
+                const answer = contentWords[Math.floor(Math.random() * contentWords.length)].replace(/[^a-zA-Z]/g, '');
+
+                // 3. IMPROVED DISTRACTORS
+                // Provide generic academic distractors if we can't find unique ones in the text
+                const generalDistractors = ['Concept', 'Function', 'Process', 'System', 'Theory', 'Method'];
+                const filteredDistractors = generalDistractors.filter(d => d.toLowerCase() !== answer.toLowerCase());
+
+                const options = [answer, ...filteredDistractors.slice(0, 3)];
+                const correctIdx = 0; // The UI should shuffle these
+
+                questions.push({
+                    questionText: `Complete the following based on the text: "${sentence.replace(new RegExp(`\\b${answer}\\b`, 'i'), '__________')}"`,
+                    options,
+                    correctAnswer: correctIdx,
+                    explanation: `The correct term used in the context is "${answer}".`,
+                    points: 1
+                });
+            }
+        }
+
+        if (questions.length === 0) {
+            return res.status(400).json({ success: false, message: "Could not extract enough complex sentences for a quiz." });
+        }
+
+        // 4. SAVE QUIZ
+        const quiz = await Quiz.create({
+            title: `Quiz: ${material.title}`,
+            material: material._id,
+            subject: material.subject,
+            gradeLevel: material.gradeLevel,
+            questions: questions.slice(0, 10), // Limit to 10 questions total
+            teacher: req.user._id,
+            isPublished: true
         });
+
+        res.status(201).json({ success: true, data: quiz });
+
+    } catch (error) {
+        console.error("Quiz Error:", error);
+        res.status(500).json({ success: false, message: error.message });
     }
-
-    const quiz = await Quiz.create({
-        title: `Quiz: ${material.title}`,
-        description: `Auto-generated quiz from "${material.title}"`,
-        material: material._id,
-        subject: material.subject,
-        gradeLevel: material.gradeLevel,
-        questions,
-        timeLimit: Math.min(30, questions.length * 2),
-        passingScore: 60,
-        teacher: req.user._id,
-        isPublished: true,
-    });
-
-    res.status(201).json({
-        success: true,
-        message: `Generated quiz with ${questions.length} questions`,
-        data: quiz,
-    });
-};
-
-
-// ─── POST /api/materials/:id/upload-audio ─────────────────────────────────────
-const uploadAudioFile = async (req, res) => {
-    const material = await Material.findById(req.params.id);
-    if (!material) {
-        return res.status(404).json({ success: false, message: 'Material not found' });
-    }
-    if (!req.file) {
-        return res.status(400).json({ success: false, message: 'Please upload an audio file' });
-    }
-
-    material.audioUrl = req.file.path || req.file.secure_url;
-    material.audioPublicId = req.file.filename || req.file.public_id || '';
-    material.status = 'published';
-    material.isPublished = true;
-    await material.save({ validateBeforeSave: false });
-
-    res.status(200).json({ success: true, data: material });
 };
 
 // ─── GET /api/materials/:id/stream ───────────────────────────────────────────
@@ -325,75 +264,34 @@ const streamAudio = async (req, res) => {
     if (!material || !material.audioUrl) {
         return res.status(404).json({ success: false, message: 'Audio not found' });
     }
-
-    material.totalListens += 1;
-    await material.save({ validateBeforeSave: false });
-
     streamLocalAudio(material.audioUrl, req, res);
 };
 
-// ─── GET /api/materials/:id/chapters/:index/stream ────────────────────────────
-const streamChapterAudio = async (req, res) => {
-    const material = await Material.findById(req.params.id);
-    if (!material) {
-        return res.status(404).json({ success: false, message: 'Material not found' });
-    }
-
-    const chapterIndex = parseInt(req.params.index, 10);
-    const chapter = material.chapters?.[chapterIndex];
-
-    if (!chapter || !chapter.audioUrl) {
-        return res.status(404).json({ success: false, message: 'Chapter audio not found' });
-    }
-
-    streamLocalAudio(chapter.audioUrl, req, res);
-};
-
-// ─── Helper: detect Content-Type from file extension ─────────────────────────
-function getAudioContentType(filePath) {
-    const ext = path.extname(filePath).toLowerCase();
-    if (ext === '.wav') return 'audio/wav';
-    if (ext === '.ogg') return 'audio/ogg';
-    if (ext === '.webm') return 'audio/webm';
-    return 'audio/mpeg'; // default for .mp3 / unknown
-}
-
-// ─── Helper: stream a local or remote audio file ─────────────────────────────
+// ─── Helper: stream local audio ─────────────────────────────────────────────
 function streamLocalAudio(audioUrl, req, res) {
-    if (audioUrl.startsWith('http')) {
-        return res.redirect(audioUrl);
-    }
+    if (audioUrl.startsWith('http')) return res.redirect(audioUrl);
 
-    const audioPath = audioUrl.startsWith('/uploads')
-        ? path.join(__dirname, '..', audioUrl)
-        : path.join(__dirname, '..', 'uploads', 'audio', path.basename(audioUrl));
-
-    if (!fs.existsSync(audioPath)) {
-        return res.status(404).json({ success: false, message: 'Audio file not found on disk' });
-    }
+    const audioPath = path.join(__dirname, '..', audioUrl);
+    if (!fs.existsSync(audioPath)) return res.status(404).send('File not found');
 
     const stat = fs.statSync(audioPath);
-    const contentType = getAudioContentType(audioPath);
     const range = req.headers.range;
 
     if (range) {
-        const [startStr, endStr] = range.replace(/bytes=/, '').split('-');
-        const start = parseInt(startStr, 10);
-        const end = endStr ? parseInt(endStr, 10) : stat.size - 1;
-        const chunkSize = end - start + 1;
-
+        const parts = range.replace(/bytes=/, "").split("-");
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
         res.writeHead(206, {
             'Content-Range': `bytes ${start}-${end}/${stat.size}`,
             'Accept-Ranges': 'bytes',
-            'Content-Length': chunkSize,
-            'Content-Type': contentType,
+            'Content-Length': (end - start) + 1,
+            'Content-Type': 'audio/mpeg',
         });
         fs.createReadStream(audioPath, { start, end }).pipe(res);
     } else {
         res.writeHead(200, {
             'Content-Length': stat.size,
-            'Content-Type': contentType,
-            'Accept-Ranges': 'bytes',
+            'Content-Type': 'audio/mpeg',
         });
         fs.createReadStream(audioPath).pipe(res);
     }
@@ -401,7 +299,5 @@ function streamLocalAudio(audioUrl, req, res) {
 
 module.exports = {
     getMaterials, getMaterial, createMaterial, updateMaterial,
-    deleteMaterial, publishMaterial, generateAudio, uploadAudioFile,
-    streamAudio, streamChapterAudio, generateQuizFromMaterial,
+    deleteMaterial, generateAudio, streamAudio, generateQuizFromMaterial,
 };
-

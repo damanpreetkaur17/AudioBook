@@ -1,5 +1,5 @@
 // Change this to your Laptop's IP (e.g. http://192.168.1.15:5000) for phone testing
-const BACKEND_URL = "http://192.168.1.17:5000";
+const BACKEND_URL = "http://10.192.115.39:5000";
 const BASE = `${BACKEND_URL}/api`;
 
 function getToken() {
